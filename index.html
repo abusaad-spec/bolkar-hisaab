@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>बोलकर हिसाब — किराना दुकान का हिसाब, बोलकर</title>
+  <meta name="description" content="छोटी किराना दुकान के लिए बोलकर हिसाब-किताब: उधार, बिक्री, खर्चा और स्टॉक — सिर्फ बोलकर।">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <h1>🎙️ बोलकर हिसाब</h1>
+    <p class="subtitle">किराना दुकान का हिसाब — बोलकर, बिना लिखे</p>
+  </header>
+
+  <main>
+    <!-- 1. Voice entry -->
+    <section class="mic-section" aria-label="बोलकर हिसाब दर्ज करें">
+      <button id="micBtn" class="mic-btn" type="button" aria-label="बोलकर हिसाब दर्ज करें">🎤</button>
+      <p id="micHint" class="mic-hint">बोलने के लिए माइक दबाएँ</p>
+      <p id="transcript" class="transcript" aria-live="polite"></p>
+      <p id="status" class="status" role="status"></p>
+    </section>
+
+    <!-- 2. Confirmation card (shown after speech is parsed) -->
+    <section id="confirmCard" class="confirm-card hidden" aria-live="polite">
+      <h2>क्या यह सही है?</h2>
+      <p id="confirmText" class="confirm-text"></p>
+      <p id="confirmQuestion" class="confirm-question"></p>
+      <div class="confirm-buttons">
+        <button id="saveBtn" class="btn btn-save" type="button">✓ सही है — दर्ज करो</button>
+        <button id="retryBtn" class="btn btn-retry" type="button">✗ गलत है — दोबारा बोलो</button>
+      </div>
+    </section>
+
+    <!-- 3. Typed fallback (shown only if SpeechRecognition is unavailable) -->
+    <section id="fallbackForm" class="fallback hidden" aria-label="टाइप करके हिसाब दर्ज करें">
+      <h2>टाइप करके हिसाब दर्ज करें</h2>
+      <p class="note">आपके ब्राउज़र में बोलकर पहचान (Speech Recognition) नहीं है,
+        इसलिए टाइप करके दर्ज करें। Chrome या Edge ब्राउज़र में बोलकर चलेगा।</p>
+      <form id="entryForm">
+        <label for="fPerson">नाम (किसका हिसाब है)</label>
+        <input id="fPerson" type="text" placeholder="जैसे — Ramesh" autocomplete="off">
+
+        <label for="fAmount">रकम (₹)</label>
+        <input id="fAmount" type="number" min="1" step="1" placeholder="जैसे — 500" required>
+
+        <label for="fType">किस तरह का हिसाब</label>
+        <select id="fType">
+          <option value="udhaar">उधार दिया</option>
+          <option value="collected">उधार वसूल हुआ</option>
+          <option value="sale">बिक्री</option>
+          <option value="expense">खर्चा</option>
+          <option value="stock">सामान / स्टॉक</option>
+        </select>
+
+        <button class="btn btn-primary" type="submit">दर्ज करो</button>
+      </form>
+    </section>
+
+    <!-- 4. Today's summary -->
+    <section class="summary" aria-label="आज का हिसाब">
+      <h2>आज का हिसाब</h2>
+      <div class="summary-grid">
+        <div class="summary-box">
+          <span class="label">कुल बिक्री</span>
+          <span class="value" id="totalSales">₹0</span>
+        </div>
+        <div class="summary-box">
+          <span class="label">उधार दिया</span>
+          <span class="value" id="totalGiven">₹0</span>
+        </div>
+        <div class="summary-box">
+          <span class="label">उधार वसूल</span>
+          <span class="value" id="totalCollected">₹0</span>
+        </div>
+        <div class="summary-box highlight">
+          <span class="label">बाकी उधार</span>
+          <span class="value" id="totalPending">₹0</span>
+        </div>
+      </div>
+      <button id="speakSummaryBtn" class="btn btn-primary" type="button">🔊 दिन का हिसाब सुनो</button>
+      <p id="summarySpoken" class="summary-spoken" aria-live="polite"></p>
+    </section>
+
+    <!-- 5. Udhaar list with reminders -->
+    <section class="udhaar" aria-label="बाकी उधार">
+      <h2>उधार — कौन कितना बाकी है</h2>
+      <ul id="udhaarList" class="udhaar-list"></ul>
+      <p id="noUdhaar" class="empty">कोई बाकी उधार नहीं है। 🎉</p>
+    </section>
+
+    <!-- 6. History -->
+    <section class="history" aria-label="पूरा हिसाब">
+      <h2>पूरा हिसाब (इतिहास)</h2>
+      <input id="searchInput" type="search" placeholder="नाम से खोजें — जैसे Ramesh" aria-label="नाम से खोजें">
+      <ul id="historyList" class="history-list"></ul>
+      <p id="noHistory" class="empty">अभी कोई हिसाब नहीं है।</p>
+      <button id="clearExamplesBtn" class="btn btn-small hidden" type="button">उदाहरण हटाएँ</button>
+    </section>
+
+    <!-- 7. Example voice commands -->
+    <details class="examples">
+      <summary>बोलकर कैसे कहें? उदाहरण देखें</summary>
+      <ul>
+        <li>“Ramesh ko 500 ka udhaar diya”</li>
+        <li>“Aaj 2000 ki bikri hui”</li>
+        <li>“Ramesh se 500 vasool hue”</li>
+        <li>“300 ka kharcha hua”</li>
+        <li>“Do hazaar ka saaman kharida”</li>
+      </ul>
+      <p class="note">हिंदी में संख्या भी बोल सकते हैं — “paanch sau”, “do hazaar”, “ek sau”।</p>
+    </details>
+  </main>
+
+  <footer>
+    <p>बोलकर हिसाब — सिर्फ आपके ब्राउज़र में चलता है। कोई खाता नहीं, कोई शुल्क नहीं,
+      आपका हिसाब आपके ही फ़ोन/कंप्यूटर में रहता है।</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -141,6 +141,11 @@ var recognition = null;
 var listening = false;
 var triedEnglish = false;
 var pendingEntry = null; // parsed entry waiting for the user's confirmation
+var wantListening = false;   // the user wants the mic on (tap toggles it)
+var recognitionBusy = false; // a start is already in progress (double-tap guard)
+var listenStartedAt = 0;
+var restartTimer = null;
+var MAX_LISTEN_MS = 90 * 1000; // auto-restart only within 90 seconds
 
 if (!SpeechRecognition) {
   // No speech recognition in this browser — show the typed form.
@@ -150,7 +155,7 @@ if (!SpeechRecognition) {
 }
 
 micBtn.addEventListener('click', function () {
-  if (listening) {
+  if (listening || wantListening) {
     stopListening();
   } else {
     startListening();
@@ -163,12 +168,37 @@ function startListening() {
     setStatus('बोलकर पहचान इस ब्राउज़र में नहीं है — टाइप करके दर्ज करें।');
     return;
   }
+  if (recognitionBusy || listening) return; // double-start guard
+  recognitionBusy = true;
+  wantListening = true;
+  listenStartedAt = Date.now();
   hideConfirm();
+  setStatus('माइक खुल रहा है…');
+  // Ask the browser for the mic first, then release the stream at once.
+  // Holding the stream blocks SpeechRecognition from using the mic.
+  if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+      stream.getTracks().forEach(function (t) { t.stop(); });
+      createRecognition();
+    }).catch(function () {
+      recognitionBusy = false;
+      wantListening = false;
+      updateMicUI();
+      setStatus('माइक की अनुमति नहीं मिली। ब्राउज़र की सेटिंग में माइक चालू करें, या नीचे टाइप करके दर्ज करें।');
+      fallbackSection.classList.remove('hidden');
+    });
+  } else {
+    createRecognition();
+  }
+}
+
+function createRecognition() {
+  if (!wantListening) { recognitionBusy = false; return; }
   recognition = new SpeechRecognition();
   recognition.lang = triedEnglish ? 'en-IN' : 'hi-IN';
   recognition.interimResults = true;
   recognition.maxAlternatives = 3;
-  recognition.continuous = false;
+  recognition.continuous = true;
 
   recognition.onresult = function (event) {
     var interim = '';
@@ -186,48 +216,83 @@ function startListening() {
     if (interim) transcriptEl.textContent = 'सुन रहे हैं: ' + interim;
     if (finalText) {
       transcriptEl.textContent = 'आपने कहा: ' + finalText;
+      // Stop the mic FIRST, so the spoken confirmation is not heard back
+      // and parsed as a second entry.
+      if (wantListening) stopListening();
       handleSpokenText(finalText, confidence);
     }
   };
 
   recognition.onerror = function (event) {
-    listening = false;
-    updateMicUI();
     if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+      wantListening = false;
+      listening = false;
+      recognitionBusy = false;
+      updateMicUI();
       setStatus('माइक की अनुमति नहीं मिली। ब्राउज़र की सेटिंग में माइक चालू करें, या नीचे टाइप करके दर्ज करें।');
       fallbackSection.classList.remove('hidden');
-    } else if (event.error === 'no-speech') {
-      setStatus('कुछ सुनाई नहीं दिया — दोबारा बोलें।');
     } else if (event.error === 'language-not-supported' && !triedEnglish) {
       // Hindi voice model missing on this device — try English once.
+      // The session restarts through onend with the English model.
       triedEnglish = true;
       setStatus('हिंदी आवाज़ नहीं मिली, English में कोशिश कर रहे हैं…');
-      startListening();
-    } else {
-      setStatus('बोलकर पहचान नहीं हो पाई — नीचे टाइप करके दर्ज करें।');
+    } else if (event.error === 'language-not-supported') {
+      wantListening = false;
+      listening = false;
+      recognitionBusy = false;
+      updateMicUI();
+      setStatus('इस डिवाइस पर आवाज़ पहचान नहीं चली — नीचे टाइप करके दर्ज करें।');
       fallbackSection.classList.remove('hidden');
+    } else if (event.error === 'audio-capture') {
+      wantListening = false;
+      listening = false;
+      recognitionBusy = false;
+      updateMicUI();
+      setStatus('माइक नहीं मिल रहा — दूसरा माइक देखें, या नीचे टाइप करके दर्ज करें।');
+      fallbackSection.classList.remove('hidden');
+    } else if (event.error === 'no-speech') {
+      setStatus('कुछ सुनाई नहीं दिया — बोलते रहें।');
+    } else {
+      setStatus('बोलकर पहचान रुक गई — दोबारा बोलें।');
     }
   };
 
   recognition.onend = function () {
+    recognitionBusy = false;
     listening = false;
     updateMicUI();
+    if (!wantListening) return;
+    if (Date.now() - listenStartedAt >= MAX_LISTEN_MS) {
+      wantListening = false;
+      setStatus('90 सेकंड हो गए — माइक बंद कर दिया। दोबारा बोलने के लिए माइक दबाएँ।');
+      updateMicUI();
+      return;
+    }
+    // Ended on its own (a pause or a service blip) — start again.
+    restartTimer = setTimeout(function () {
+      if (wantListening) createRecognition();
+    }, 300);
   };
 
   try {
     recognition.start();
     listening = true;
+    recognitionBusy = false;
     updateMicUI();
     setStatus('');
     transcriptEl.textContent = '';
   } catch (e) {
+    recognitionBusy = false;
     listening = false;
+    wantListening = false;
     updateMicUI();
     setStatus('माइक शुरू नहीं हुआ — दोबारा कोशिश करें या टाइप करके दर्ज करें।');
   }
 }
 
 function stopListening() {
+  wantListening = false;
+  if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
   if (recognition) {
     try { recognition.stop(); } catch (e) { /* already stopped */ }
   }
